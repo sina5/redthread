@@ -4,7 +4,7 @@ A stdio MCP server is launched once with one ``--store`` and serves it for
 its whole life. That is exactly right for a client that registers servers
 per project (Claude Code's ``.mcp.json``), and exactly wrong for one that
 keeps a single global registration and reuses it for every window it opens
-(Cursor, Windsurf, VS Code): every repo then talks to the first repo's
+(Grok Build, Windsurf, VS Code): every repo then talks to the first repo's
 store, and ``hostconfig.check_binding`` can only report the damage after
 the fact.
 

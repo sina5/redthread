@@ -326,9 +326,9 @@ Select your client. You can paste the text in each tab without changes.
     To use a source checkout, replace `uvx redthread` with
     `uv run --directory /path/to/checkout redthread`.
 
-=== "⚫ Cursor"
+=== "⚫ Grok Build"
 
-    Cursor does not have a CLI `add` command. It uses a one-click install
+    Grok Build does not have a CLI `add` command. It uses a one-click install
     deeplink. This command makes the deeplink and opens it. It uses only
     Python, which Redthread already uses. Thus, you do not install more
     software:
@@ -342,7 +342,7 @@ Select your client. You can paste the text in each tab without changes.
     "
     ```
 
-    Cursor shows an install confirmation. Accept it to complete the
+    Grok Build shows an install confirmation. Accept it to complete the
     procedure.
 
     If `redthread` is already installed, replace `'command': 'uvx'` with
@@ -366,7 +366,7 @@ Select your client. You can paste the text in each tab without changes.
     }
     ```
 
-    Cursor uses one `~/.cursor/mcp.json` entry for all project windows.
+    Grok Build uses one `~/.cursor/mcp.json` entry for all project windows.
     Do not add `--store` to it. With `--store`, the memory of all repos
     goes to the store of one repo. Without `--store`, the
     `.redthread.yaml` file of each project selects its store. Refer to

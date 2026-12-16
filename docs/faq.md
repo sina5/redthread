@@ -40,7 +40,7 @@ gives configurations that you can copy for these clients:
 
 - Claude Code
 - Claude Desktop
-- Cursor
+- Grok Build
 - Windsurf
 - VS Code (GitHub Copilot)
 - Codex CLI
@@ -132,9 +132,9 @@ runs the full test suite on Windows, macOS, and Ubuntu. Internally, store
 paths are always POSIX-relative paths. Thus, you can move stores between
 operating systems without problems.
 
-## I registered the MCP server one time in Cursor. Now all repos get the same memory. Why?
+## I registered the MCP server one time in Grok Build. Now all repos get the same memory. Why?
 
-The `--store` flag binds the server to one store. Cursor uses one global
+The `--store` flag binds the server to one store. Grok Build uses one global
 registration for all project windows. Windsurf and the user-level
 configuration of VS Code do the same. Thus, the store does not change, and
 the session notes of project B go into the history of project A.

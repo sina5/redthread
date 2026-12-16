@@ -793,7 +793,7 @@ def mcp_serve(
             help="Path to the Redthread store to serve. Omit to run in discovery mode, "
             "where each call is served the store named by its own workspace's "
             ".redthread.yaml — use that when one MCP registration is shared by every "
-            "project (Cursor, Windsurf, VS Code)",
+            "project (Grok Build, Windsurf, VS Code)",
         ),
     ] = None,
     host_repo: Annotated[

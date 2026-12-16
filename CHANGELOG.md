@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.16.1] - 2026-12-16
+
+### Fixed
+
+- **Entry ids now always sort in creation order.** Two ULIDs made in the
+  same millisecond could sort in the wrong order, because their random
+  parts are not ordered. Entry logs are sorted by `entry_id`, so two
+  entries written quickly could show in the wrong order. The release job
+  for 0.16.0 failed on this problem, so 0.16.0 was not published. Each new
+  id from a process is now larger than the id before it.
+
+### Changed
+
+- **The README is shorter.** It now shows the install and quick start
+  commands first, and the features after them.
+- **The docs call Cursor by its new name, Grok Build.** The configuration
+  paths (`~/.cursor/mcp.json`) and the install deeplink do not change.
+
 ## [0.16] - 2026-12-16
 
 ### Changed

@@ -41,9 +41,9 @@ as an orphan-branch worktree at `./redthread-store`. Select your client:
     To make sure that the server operates, type `/mcp` in Claude Code. The
     `redthread` server shows as connected with 19 tools.
 
-=== "⚫ Cursor"
+=== "⚫ Grok Build"
 
-    Cursor does not install MCP servers with a CLI command. It uses a
+    Grok Build does not install MCP servers with a CLI command. It uses a
     deeplink. This command makes the deeplink and opens it. It uses only
     Python, which Redthread already uses:
 
@@ -68,7 +68,7 @@ as an orphan-branch worktree at `./redthread-store`. Select your client:
     "
     ```
 
-    Cursor shows an install confirmation. Accept it to complete the
+    Grok Build shows an install confirmation. Accept it to complete the
     procedure.
 
 === "🔵 VS Code (Copilot)"

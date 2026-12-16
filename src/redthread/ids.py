@@ -6,6 +6,8 @@ random token, deliberately not derived from the hostname.
 """
 
 import secrets
+import threading
+import time
 from pathlib import Path
 
 from ulid import ULID
@@ -15,10 +17,26 @@ from redthread.config_dir import default_config_dir
 
 _NODE_ID_FILE = constants.NODE_ID_FILE
 
+# Monotonic state: two ids made in the same millisecond must still sort in
+# creation order, because entry logs are sorted by entry_id.
+_ulid_lock = threading.Lock()
+_last_ulid: int = 0
+_RANDOM_BITS = 80
+
 
 def new_ulid() -> str:
-    """Mint a new ULID string (lexicographically sortable by creation time)."""
-    return str(ULID())
+    """Mint a new ULID string (lexicographically sortable by creation time).
+
+    Ids from this process are strictly increasing. In the same millisecond
+    (or if the clock goes back), the new id is the previous id plus one.
+    """
+    global _last_ulid
+    with _ulid_lock:
+        value = (time.time_ns() // 1_000_000) << _RANDOM_BITS | secrets.randbits(_RANDOM_BITS)
+        if value <= _last_ulid:
+            value = _last_ulid + 1
+        _last_ulid = value
+        return str(ULID.from_int(value))
 
 
 def get_node_id(config_dir: Path | None = None) -> str:

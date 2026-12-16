@@ -98,7 +98,7 @@ uv tool install redthread    # or: pip install redthread
 claude mcp add --scope user redthread -- redthread mcp-serve
 ```
 
-For Cursor, VS Code, and other clients, refer to [Connect your
+For Grok Build, VS Code, and other clients, refer to [Connect your
 agent](usage.md#connect-your-agent). To use Redthread without an install
 step, register the server with `uvx redthread mcp-serve`. To use a source
 checkout, use `uv run --directory /path/to/checkout redthread mcp-serve`.

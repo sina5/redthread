@@ -23,3 +23,9 @@ def test_node_id_persists_across_instances(tmp_path):
     (tmp_path / "node_id").read_text(encoding="utf-8")  # file exists
     second = get_node_id(tmp_path)
     assert first == second
+
+
+def test_new_ulid_is_strictly_increasing_in_one_millisecond():
+    ids = [new_ulid() for _ in range(2000)]
+    assert ids == sorted(ids)
+    assert len(set(ids)) == len(ids)

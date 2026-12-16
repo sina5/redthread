@@ -1,6 +1,6 @@
 ---
 title: Redthread — portable, git-backed memory for AI agents (MCP)
-description: Give your AI coding agent portable, git-backed memory over MCP. Redthread syncs agent memory, pipeline context, and artifacts between machines through a git remote. It operates with Claude Code, Cursor, Windsurf, and other clients.
+description: Give your AI coding agent portable, git-backed memory over MCP. Redthread syncs agent memory, pipeline context, and artifacts between machines through a git remote. It operates with Claude Code, Grok Build, Windsurf, and other clients.
 ---
 
 # Redthread
@@ -164,9 +164,9 @@ Select your client. You can paste each command without changes:
     To make sure that the server operates, type `/mcp` in Claude Code. The
     `redthread` server shows as connected with 19 tools.
 
-=== "⚫ Cursor"
+=== "⚫ Grok Build"
 
-    Cursor does not install MCP servers with a CLI command. It uses a
+    Grok Build does not install MCP servers with a CLI command. It uses a
     deeplink. This command makes the deeplink and opens it. It uses only
     Python, which Redthread already uses:
 
@@ -179,7 +179,7 @@ Select your client. You can paste each command without changes:
     "
     ```
 
-    Cursor shows an install confirmation. Accept it to complete the
+    Grok Build shows an install confirmation. Accept it to complete the
     procedure.
 
 === "🔵 VS Code (Copilot)"
