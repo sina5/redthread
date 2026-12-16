@@ -45,8 +45,8 @@ An artifact record is a content-addressed **pointer**. It does not contain
 the data.
 
 - Redthread commits small text artifacts inline.
-- Redthread pushes large binary artifacts (checkpoints, datasets, build
-  outputs) to an object store. A sha256 hash identifies each artifact.
+- Large binary artifacts (checkpoints, datasets, build outputs) go to a
+  content-addressed blob backend. A sha256 hash identifies each artifact.
 
 ### handoff.json
 
@@ -95,8 +95,11 @@ Metadata and context sync through the git remote. This data is small, and
 a clone takes only some seconds. Large artifacts sync through a
 content-addressed blob backend.
 
-A small auto-commit daemon collects entry writes. After a short delay, it
-does `pull --rebase → commit → push`.
+`redthread sync` does `commit → pull --rebase → push`. If a different
+node pushed first, it rebases and tries again. `memory_write` starts this
+sync in the background after each write. The optional
+`redthread daemon run` does the same sync at an interval (default: 10
+seconds).
 
 To move a phase to a different machine, do `clone + resume`. No data stays
 on the old machine, because no node ever *owned* the data.
@@ -133,9 +136,9 @@ code repo).
 
 ### Worktree mode compared with a separate store repo
 
-The auto-commit daemon of the store pushes each 5–15 seconds, after a
-short delay. These commits go into the *same* repo as your code, on a
-different branch.
+Each memory write, and each `daemon run` interval, can push a commit.
+These commits go into the *same* repo as your code, on a different
+branch.
 
 - This is convenient for one person or a small team. You have one repo,
   one remote, and no more setup.
@@ -148,19 +151,9 @@ the code.
 
 ## Discovering a store on a fresh machine (`.redthread.yaml`)
 
-`redthread init` and `redthread init --worktree-repo` do not record the
-mode of a project. Both are only CLI flags. Thus, no file on the disk
-records "the store of this project is a worktree of this repo on branch
-X". A person or an agent cannot find this information later.
-
-Without more data, a second machine cannot know which flag to use:
-`--remote`, `--worktree-repo`, or no flag. Only the person (or the
-documentation that the person wrote) knows.
-
-The `.redthread.yaml` file gives this information. It is a small marker
-that is committed in the **host (code) repo**, near
-`AGENTS.md`/`.mcp.json`. It records the mode of the store and how to get
-to it:
+A second machine must know where the store is and how to get it. The
+`.redthread.yaml` file in the **host (code) repo** records this
+information:
 
 ```yaml
 schema_version: 1
@@ -266,7 +259,14 @@ parts of Redthread give to scripts.
 
 - `mcp/tools.py` contains the operations as plain functions that you can
   test directly.
-- `mcp/server.py` is a thin `FastMCP` wrapper around these functions.
+- `mcp/server.py` is a thin wrapper around these functions. It uses
+  `MCPServer` from the MCP Python SDK 2.x, and it supports MCP revision
+  `2026-07-28` and older revisions.
+- `mcp/routing.py` finds the store for each call in discovery mode.
+
+SDK 2.x can run tool calls at the same time on worker threads. Each tool
+that writes to a store holds a lock for that store, so two commits never
+use the same git index at the same time.
 
 Redthread validates memory keys against path traversal (`../`, absolute
 paths, backslashes) before it writes to the disk. The memory keys are the

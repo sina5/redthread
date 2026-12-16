@@ -56,13 +56,16 @@ class StoreLayout:
 
     @staticmethod
     def _safe_segment(value: str) -> str:
-        if not value or value in (".", "..") or "/" in value or "\\" in value:
+        # ":" would be a drive ("C:x") or an alternate data stream on Windows.
+        if not value or value in (".", "..") or any(c in value for c in "/\\:"):
             raise ValueError(f"invalid path segment: {value!r}")
         return value
 
     @staticmethod
     def _safe_relative(value: str) -> Path:
-        if not value or "\\" in value:
+        # ":" would be a drive ("C:x" joins as C:x, outside the store) or an
+        # alternate data stream on Windows, so it is refused on every OS.
+        if not value or "\\" in value or ":" in value:
             raise ValueError(f"invalid relative path: {value!r}")
         posix = PurePosixPath(value)
         if posix.is_absolute() or any(part in ("..", "") for part in posix.parts):

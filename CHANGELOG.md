@@ -12,6 +12,10 @@ All notable changes to this project are documented in this file.
   entries written quickly could show in the wrong order. The release job
   for 0.16.0 failed on this problem, so 0.16.0 was not published. Each new
   id from a process is now larger than the id before it.
+- **A memory key or namespace with `:` is refused.** On Windows, a key such
+  as `C:notes` was joined as a path on drive `C:`, outside the store, and
+  `name:stream` wrote an alternate data stream. Agents write memory keys
+  in free form, so Redthread now refuses `:` on all operating systems.
 
 ### Changed
 
@@ -19,6 +23,11 @@ All notable changes to this project are documented in this file.
   commands first, and the features after them.
 - **The docs call Cursor by its new name, Grok Build.** The configuration
   paths (`~/.cursor/mcp.json`) and the install deeplink do not change.
+- **The docs are shorter and correct.** The quickstart CLI procedure now
+  makes the store first. The docs now give the correct `sync.status`
+  values, the correct sync order (commit, pull with rebase, push), and the
+  roots behavior of `2026-07-28` clients. They also describe the MCP
+  server as `MCPServer` (SDK 2.x), and the blob backends that exist.
 
 ## [0.16] - 2026-12-16
 
