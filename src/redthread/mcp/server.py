@@ -1,16 +1,21 @@
-"""FastMCP server wrapping a single Redthread store as an agent's memory.
+"""MCP server wrapping a single Redthread store as an agent's memory.
 
 Point a coding agent's MCP config at this instead of its local
 `.claude/`/`.agent/` folder: the store is git-backed, so the same memory is
 visible on every machine that clones it.
 """
 
+import functools
+import inspect
 import json
 import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ResourceError, ResourceNotFoundError, ToolError
 
 from redthread import __version__, constants, update_check
 from redthread.mcp import tools
@@ -20,10 +25,50 @@ from redthread.store import LocalStore, StoreError
 # Same pipeline `redthread init` declares when --phases is omitted.
 _DEFAULT_PHASES = ("build", "test", "present")
 
+# Errors Redthread raises on purpose, with a message written for the agent:
+# a missing store, a bad entry type, an invalid key. SDK 2.x hides the text
+# of any exception it does not recognize ("Error executing tool X"), so these
+# are re-raised as ToolError, which it passes through to the model.
+_AGENT_FACING_ERRORS = (StoreError, ValueError, KeyError, FileNotFoundError)
+
+
+def _agent_errors(
+    fn: Callable[..., Any], error_type: type[Exception] = ToolError
+) -> Callable[..., Any]:
+    """Let Redthread's own error messages reach the model.
+
+    Tools re-raise as ToolError; resources pass ResourceError, the type the
+    SDK forwards for a resource read.
+    """
+
+    def _translate(exc: Exception) -> Exception:
+        message = exc.args[0] if isinstance(exc, KeyError) and exc.args else exc
+        return error_type(str(message))
+
+    if inspect.iscoroutinefunction(fn):
+
+        @functools.wraps(fn)
+        async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return await fn(*args, **kwargs)
+            except _AGENT_FACING_ERRORS as exc:
+                raise _translate(exc) from exc
+
+        return async_wrapper
+
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return fn(*args, **kwargs)
+        except _AGENT_FACING_ERRORS as exc:
+            raise _translate(exc) from exc
+
+    return wrapper
+
 
 def build_server(
     store_path: Path | None = None, host_repo: Path | None = None, allow_clone: bool = False
-) -> FastMCP:
+) -> MCPServer:
     """Build the server over one pinned store, or - with no ``store_path`` -
     over whichever store the calling workspace declares.
 
@@ -37,8 +82,9 @@ def build_server(
         fixed_store=store_path, default_workspace=host_repo, allow_clone=allow_clone
     )
     roots_probe = ClientRootsProbe()
-    mcp = FastMCP(
+    mcp = MCPServer(
         "redthread",
+        version=__version__,
         instructions=(
             "Git-backed, portable working memory for this project. Call "
             "context_bootstrap first, every session, before any other tool "
@@ -48,7 +94,9 @@ def build_server(
             "working in as `workspace` on that first call: a client that "
             "registers this server globally reuses one registration for "
             "every project, and `workspace` is what picks that project's "
-            "own store. It sticks for the rest of the session. Then check "
+            "own store, and clients on spec 2026-07-28 or later never tell "
+            "this server which directory is open, so `workspace` is the only "
+            "reliable signal. It sticks for the rest of the session. Then check "
             "the `store.binding` field context_bootstrap returns. If it is "
             "not `ok`, a `warning` field explains why: stop, report it to "
             "the user, and do not write memory, entries, or handoffs, "
@@ -67,10 +115,27 @@ def build_server(
         ),
     )
 
+    def tool(fn: Callable[..., Any]) -> Callable[..., Any]:
+        return mcp.tool()(_agent_errors(fn))
+
+    def resource(uri: str, **kwargs: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        def register(fn: Callable[..., Any]) -> Callable[..., Any]:
+            return mcp.resource(uri, **kwargs)(_agent_errors(fn, ResourceError))
+
+        return register
+
     def _store(workspace: str | None = None) -> LocalStore:
         return router.resolve(workspace).store
 
-    @mcp.tool()
+    @contextmanager
+    def _writing(workspace: str | None = None) -> Iterator[LocalStore]:
+        # Sync handlers run on worker threads in SDK 2.x, so two writes can
+        # arrive together; one lock per store keeps their git commits apart.
+        store = _store(workspace)
+        with router.write_lock(store.layout.root):
+            yield store
+
+    @tool
     def store_init(
         project_id: str | None = None,
         phases: list[str] | None = None,
@@ -94,14 +159,15 @@ def build_server(
         planned = router.plan_new_store(workspace)
         if planned is not None:
             root, target = planned
-            created = LocalStore.init_worktree(
-                root,
-                target,
-                constants.DEFAULT_STORE_BRANCH,
-                project_id=project_id or root.name,
-                phases=phases,
-                name=name,
-            )
+            with router.write_lock(target):
+                created = LocalStore.init_worktree(
+                    root,
+                    target,
+                    constants.DEFAULT_STORE_BRANCH,
+                    project_id=project_id or root.name,
+                    phases=phases,
+                    name=name,
+                )
             router.locate(str(root), bind=True)
             return {
                 **created.manifest.model_dump(mode="json"),
@@ -113,20 +179,22 @@ def build_server(
                     "marker": created.marker_status,
                 },
             }
-        root, target = router.ensure_attached(workspace)
-        project_id = project_id or root.name
-        if (target / constants.PROJECT_FILENAME).exists():
-            return _store(workspace).manifest.model_dump(mode="json")
-        store = LocalStore.init(target, project_id=project_id, phases=phases, name=name)
-        router.forget(target)
-        return store.manifest.model_dump(mode="json")
+        target = router.store_path_for(workspace)
+        with router.write_lock(target):
+            root, target = router.ensure_attached(workspace)
+            project_id = project_id or root.name
+            if (target / constants.PROJECT_FILENAME).exists():
+                return _store(workspace).manifest.model_dump(mode="json")
+            store = LocalStore.init(target, project_id=project_id, phases=phases, name=name)
+            router.forget(target)
+            return store.manifest.model_dump(mode="json")
 
     async def _workspace_from_client(ctx: Context) -> str | None:
         """Ask the client which directory is open, if it implements roots."""
         root = await roots_probe.probe(ctx.session)
         return str(root) if root else None
 
-    @mcp.tool()
+    @tool
     async def context_bootstrap(
         run_id: str | None = None,
         recent_runs: int = 5,
@@ -154,7 +222,9 @@ def build_server(
         are working in — whenever you know it. One MCP registration is
         commonly shared by every project a client has open, and `workspace`
         is what selects that project's own store; it sticks for the rest of
-        the session, so later calls need not repeat it."""
+        the session, so later calls need not repeat it. Clients on spec
+        2026-07-28 or later never report their open directory, so for them
+        `workspace` is the only way to select the right store."""
         if workspace is None and ctx is not None:
             workspace = await _workspace_from_client(ctx)
         resolved = router.resolve(workspace, bind=True)
@@ -166,19 +236,20 @@ def build_server(
             workspace=resolved.workspace,
         )
 
-    @mcp.tool()
+    @tool
     def run_start() -> dict[str, Any]:
         """Start a new run and return its record, including the new run_id.
         It becomes this store's active run, so run_id can be omitted from
         subsequent calls."""
-        return tools.run_start(_store())
+        with _writing() as store:
+            return tools.run_start(store)
 
-    @mcp.tool()
+    @tool
     def run_list() -> list[str]:
         """List every run_id in this store, oldest first."""
         return tools.run_list(_store())
 
-    @mcp.tool()
+    @tool
     def context_log(
         phase: str,
         type: str,
@@ -191,9 +262,10 @@ def build_server(
         metric|decision|code_change|artifact_ref|error|milestone|note.
         Log decisions as you make them rather than reconstructing them later.
         run_id defaults to this store's newest active run."""
-        return tools.context_log(_store(), phase, type, payload=payload, tags=tags, run_id=run_id)
+        with _writing() as store:
+            return tools.context_log(store, phase, type, payload=payload, tags=tags, run_id=run_id)
 
-    @mcp.tool()
+    @tool
     def context_read(
         phase: str | None = None, type: str | None = None, run_id: str | None = None
     ) -> dict[str, Any]:
@@ -203,7 +275,7 @@ def build_server(
         run_id defaults to this store's newest active run."""
         return tools.context_read(_store(), phase=phase, type=type, run_id=run_id)
 
-    @mcp.tool()
+    @tool
     def artifact_put(
         phase: str,
         source_path: str,
@@ -213,30 +285,32 @@ def build_server(
     ) -> dict[str, Any]:
         """Register a small local file as a content-addressed artifact pointer.
         run_id defaults to this store's newest active run."""
-        return tools.artifact_put(
-            _store(), phase, source_path, kind, artifact_id=artifact_id, run_id=run_id
-        )
+        with _writing() as store:
+            return tools.artifact_put(
+                store, phase, source_path, kind, artifact_id=artifact_id, run_id=run_id
+            )
 
-    @mcp.tool()
+    @tool
     def artifact_get(artifact_id: str, run_id: str | None = None) -> dict[str, Any]:
         """Resolve an inline artifact to a verified local path.
         run_id defaults to this store's newest active run."""
         return tools.artifact_get(_store(), artifact_id, run_id=run_id)
 
-    @mcp.tool()
+    @tool
     def summary_update(phase: str, markdown: str, run_id: str | None = None) -> dict[str, Any]:
         """Replace the rolling markdown summary for a phase — the short
         version a later phase or session reads first.
         run_id defaults to this store's newest active run."""
-        return tools.summary_update(_store(), phase, markdown, run_id=run_id)
+        with _writing() as store:
+            return tools.summary_update(store, phase, markdown, run_id=run_id)
 
-    @mcp.tool()
+    @tool
     def summary_get(phase: str, run_id: str | None = None) -> dict[str, Any]:
         """Read a phase's rolling markdown summary.
         run_id defaults to this store's newest active run."""
         return tools.summary_get(_store(), phase, run_id=run_id)
 
-    @mcp.tool()
+    @tool
     def handoff_publish(
         phase: str,
         headline: str,
@@ -251,26 +325,27 @@ def build_server(
         Do this when a phase finishes — it's what the next phase reads instead
         of replaying the raw log.
         run_id defaults to this store's newest active run."""
-        return tools.handoff_publish(
-            _store(),
-            phase,
-            headline,
-            key_results=key_results,
-            best_artifacts=best_artifacts,
-            decisions=decisions,
-            open_questions=open_questions,
-            figures=figures,
-            run_id=run_id,
-        )
+        with _writing() as store:
+            return tools.handoff_publish(
+                store,
+                phase,
+                headline,
+                key_results=key_results,
+                best_artifacts=best_artifacts,
+                decisions=decisions,
+                open_questions=open_questions,
+                figures=figures,
+                run_id=run_id,
+            )
 
-    @mcp.tool()
+    @tool
     def handoff_get(phase: str, run_id: str | None = None) -> dict[str, Any]:
         """Read a phase's curated handoff. Prefer this over context_read
         when picking up another phase's work.
         run_id defaults to this store's newest active run."""
         return tools.handoff_get(_store(), phase, run_id=run_id)
 
-    @mcp.tool()
+    @tool
     def memory_write(
         namespace: str,
         key: str,
@@ -305,17 +380,18 @@ def build_server(
         at risk either way. A `committed` status means this store does not
         publish (its `detail` says why) — memory is durable here but will
         not reach other machines."""
-        return tools.memory_write(
-            _store(workspace),
-            namespace,
-            key,
-            content,
-            description=description,
-            tags=tags,
-            push=push,
-        )
+        with _writing(workspace) as store:
+            return tools.memory_write(
+                store,
+                namespace,
+                key,
+                content,
+                description=description,
+                tags=tags,
+                push=push,
+            )
 
-    @mcp.tool()
+    @tool
     def sync_status() -> dict[str, Any]:
         """Where this store stands against its remote: whether a background
         push is in flight, how the last one ended, and how many commits are
@@ -323,13 +399,13 @@ def build_server(
         memory_write reported `pushing` and the push must be confirmed."""
         return tools.sync_status(_store())
 
-    @mcp.tool()
+    @tool
     def memory_read(namespace: str, key: str) -> str | None:
         """Read one long-term memory file in full. Find the key with
         memory_list or memory_search first."""
         return tools.memory_read(_store(), namespace, key)
 
-    @mcp.tool()
+    @tool
     def memory_list(namespace: str | None = None) -> list[dict[str, Any]]:
         """Index of long-term memory: every key with a one-line description,
         so you can tell what's worth reading without opening each entry.
@@ -339,7 +415,7 @@ def build_server(
         file — it is not durable yet; `sync_status` says why."""
         return tools.memory_list(_store(), namespace)
 
-    @mcp.tool()
+    @tool
     def memory_search(
         query: str, namespace: str | None = None, limit: int = 20
     ) -> list[dict[str, Any]]:
@@ -348,7 +424,7 @@ def build_server(
         entries one by one when you're looking for something specific."""
         return tools.memory_search(_store(), query, namespace=namespace, limit=limit)
 
-    @mcp.tool()
+    @tool
     def memory_import(
         source: str,
         namespace: str = "imported",
@@ -368,16 +444,17 @@ def build_server(
         content is skipped either way, so re-running is safe. Commits and
         pushes once for the whole batch. Use this instead of re-typing
         memory by hand when a project arrives with notes already written."""
-        return tools.memory_import(
-            _store(),
-            source,
-            namespace=namespace,
-            recursive=recursive,
-            overwrite=overwrite,
-            tags=tags,
-        )
+        with _writing() as store:
+            return tools.memory_import(
+                store,
+                source,
+                namespace=namespace,
+                recursive=recursive,
+                overwrite=overwrite,
+                tags=tags,
+            )
 
-    @mcp.tool()
+    @tool
     def agents_md_bootstrap(
         project_dir: str | None = None, workspace: str | None = None
     ) -> dict[str, Any]:
@@ -401,7 +478,7 @@ def build_server(
     # without spending a tool round-trip on it. Read-only by construction:
     # nothing here mutates the store.
 
-    @mcp.resource(
+    @resource(
         "redthread://project",
         name="Redthread project",
         description="This project's manifest: id, name, and declared phase pipeline.",
@@ -410,7 +487,7 @@ def build_server(
     def project_resource() -> str:
         return json.dumps(_store().manifest.model_dump(mode="json"), indent=2)
 
-    @mcp.resource(
+    @resource(
         "redthread://memory",
         name="Redthread memory index",
         description="Every long-term memory entry with a one-line description.",
@@ -419,7 +496,7 @@ def build_server(
     def memory_index_resource() -> str:
         return json.dumps(_store().memory_index(), indent=2)
 
-    @mcp.resource(
+    @resource(
         "redthread://bootstrap",
         name="Redthread orientation",
         description="Pipeline, recent runs, handoffs, and the memory index in one payload.",
@@ -428,8 +505,11 @@ def build_server(
     def bootstrap_resource() -> str:
         return json.dumps(tools.context_bootstrap(_store()), indent=2)
 
-    @mcp.resource(
-        "redthread://memory/{namespace}/{key}",
+    @resource(
+        # {+key}, not {key}: memory_import keys mirror source subfolders, so a
+        # key can contain "/". The SDK's default path-safety check still
+        # rejects ".." segments and absolute paths in it.
+        "redthread://memory/{namespace}/{+key}",
         name="Redthread memory entry",
         description="One long-term memory entry, verbatim.",
         mime_type="text/markdown",
@@ -437,13 +517,13 @@ def build_server(
     def memory_entry_resource(namespace: str, key: str) -> str:
         content = _store().memory_read(namespace, key)
         if content is None:
-            raise StoreError(
+            raise ResourceNotFoundError(
                 f"no memory entry {namespace}/{key} — the memory_list tool "
                 "or the redthread://memory resource shows what exists"
             )
         return content
 
-    @mcp.resource(
+    @resource(
         "redthread://handoff/{run_id}/{phase}",
         name="Redthread phase handoff",
         description="A phase's curated handoff for the next phase to consume.",
@@ -452,7 +532,7 @@ def build_server(
     def handoff_resource(run_id: str, phase: str) -> str:
         return json.dumps(tools.handoff_get(_store(), phase, run_id=run_id), indent=2)
 
-    @mcp.resource(
+    @resource(
         "redthread://summary/{run_id}/{phase}",
         name="Redthread phase summary",
         description="A phase's rolling markdown summary.",
@@ -461,7 +541,7 @@ def build_server(
     def summary_resource(run_id: str, phase: str) -> str:
         markdown = _store().get_summary(run_id, phase)
         if markdown is None:
-            raise StoreError(f"phase {phase!r} of run {run_id} has no summary yet")
+            raise ResourceNotFoundError(f"phase {phase!r} of run {run_id} has no summary yet")
         return markdown
 
     return mcp

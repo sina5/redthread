@@ -2,6 +2,49 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.16] - 2026-12-16
+
+### Changed
+
+- **The MCP server now runs on the MCP Python SDK 2.x.** The pin moves from
+  `mcp>=1.28.1,<2` to `mcp>=2.3,<3`, and the server is built on `MCPServer`,
+  which replaces `FastMCP` in SDK 2.x. The server supports spec revision
+  `2026-07-28` and still serves clients that only speak 2025-era revisions.
+  The server now reports its own version in `serverInfo`.
+
+- **Pass `workspace` to `context_bootstrap`.** Spec `2026-07-28` deprecates
+  roots and removes server-initiated requests, so clients on that revision
+  never tell the server which directory is open. For those clients the
+  `workspace` argument is the only reliable way to select the right store.
+  Without it, the server falls back to `REDTHREAD_WORKSPACE` and then the
+  launch directory, as before. The server asks for roots only when the
+  client declares the capability.
+
+### Fixed
+
+- **Parallel tool calls can no longer collide on one store.** SDK 2.x runs
+  synchronous tool handlers on worker threads, so two calls can run at the
+  same time. Every tool that writes to a store now holds a lock for that
+  store, and the store router guards its own state, so two commits never
+  race on the same git index.
+
+- **Error messages still reach the agent.** SDK 2.x replaces the text of an
+  unexpected exception with a generic "Error executing tool" message. The
+  server now passes Redthread's own errors (a missing store, an invalid
+  key, an unknown entry type) through with their full message. This
+  applies to both tools and resources.
+
+- **A missing memory entry or summary is now a standard "not found"
+  error.** Reading one returns JSON-RPC error `-32602` with the URI, so a
+  client can tell it apart from other failures.
+
+- **Memory keys that contain `/` can be read as resources.** `memory_import`
+  makes keys such as `team/decisions/sqlite` from source subfolders. The
+  `redthread://memory/{namespace}/{key}` template matched only one path
+  segment, so those entries could not be read as resources. The template is
+  now `redthread://memory/{namespace}/{+key}`. Keys that contain `..`
+  segments or absolute paths are still rejected.
+
 ## [0.15] - 2026-11-18
 
 ### Changed
