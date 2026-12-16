@@ -113,3 +113,46 @@ def test_daemon_sync_once_pushes_pending_changes(tmp_path):
     gitio.clone(str(remote), tmp_path / "clone-b")
     store_b = LocalStore(tmp_path / "clone-b")
     assert store_b.list_runs() == store.list_runs()
+
+
+def test_conflicting_memory_edit_aborts_the_rebase_and_keeps_both_commits(tmp_path):
+    import pytest
+
+    remote = _bare_remote(tmp_path)
+    store_a = LocalStore.init(tmp_path / "clone-a", project_id="demo", phases=["build"])
+    _push_fresh_store(store_a, str(remote))
+    gitio.clone(str(remote), tmp_path / "clone-b")
+    store_b = LocalStore(tmp_path / "clone-b")
+    root_b = store_b.layout.root
+    gitio.configure_identity(root_b, "Test", "test@example.com")
+
+    # Both machines change the same memory key before they sync.
+    store_a.memory_write("notes", "k", "from a\n")
+    gitio.sync(store_a.layout.root, "a")
+    store_b.memory_write("notes", "k", "from b\n")
+
+    with pytest.raises(gitio.GitError, match="conflict"):
+        gitio.sync(root_b, "b")
+
+    # The store is not left mid-rebase, and b's commit is still on its branch.
+    assert not gitio.rebase_in_progress(root_b)
+    log = subprocess.run(
+        ["git", "log", "--format=%s"], cwd=root_b, capture_output=True, text=True, check=True
+    ).stdout
+    assert log.splitlines()[0] == "b"
+    assert store_b.memory_read("notes", "k") == "from b\n"
+
+    # A later write commits on the branch, not on a detached HEAD.
+    store_b.memory_write("notes", "k2", "more\n")
+    assert gitio.commit_if_dirty(root_b, "b2") is True
+    assert gitio.current_branch(root_b) != "HEAD"
+
+
+def test_commit_refuses_while_a_rebase_is_stopped(tmp_path, monkeypatch):
+    import pytest
+
+    store = LocalStore.init(tmp_path / "s", project_id="demo", phases=["build"])
+    monkeypatch.setattr(gitio, "rebase_in_progress", lambda repo: True)
+    store.memory_write("notes", "k", "x\n")
+    with pytest.raises(gitio.GitError, match="rebase is stopped"):
+        gitio.commit_if_dirty(store.layout.root, "x")

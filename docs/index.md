@@ -25,7 +25,7 @@ curated handoff.
 <span class="rt-term-out">initialized store at redthread-store (phases: build, test, present)</span>
 <span class="rt-term-out">committed the store's scaffolding</span>
 <span class="rt-term-out">committed .redthread.yaml to the host repo (and gitignored the store directory)</span>
-<span class="rt-term-out">publishes: yes — the store has no remote, so nothing can leave this machine</span>
+<span class="rt-term-out">publishes: yes — there is no remote yet; memory is committed here and pushed after you add one (git remote add origin URL)</span>
 <span class="rt-term-prompt">$</span> <span class="rt-term-cmd">claude mcp add --scope user redthread -- redthread mcp-serve</span>
 <span class="rt-term-out">Added stdio MCP server redthread with command: redthread mcp-serve to user config</span>
 <span class="rt-term-note"># Memory syncs through the remote of this repo. To keep it local, use `publish --disable`.</span><span class="rt-term-prompt">$</span> <span class="rt-term-cmd">redthread publish</span>

@@ -494,7 +494,27 @@ def is_dirty(repo: Path) -> bool:
     return bool(_run(["status", "--porcelain"], cwd=repo).stdout.strip())
 
 
+def rebase_in_progress(repo: Path) -> bool:
+    """True while a rebase is stopped in this repo or worktree."""
+    for name in ("rebase-merge", "rebase-apply"):
+        result = _run(["rev-parse", "--git-path", name], cwd=repo, check=False)
+        if result.returncode == 0:
+            path = Path(result.stdout.strip())
+            if not path.is_absolute():
+                path = Path(repo) / path
+            if path.exists():
+                return True
+    return False
+
+
 def commit_if_dirty(repo: Path, message: str) -> bool:
+    # A commit on top of a stopped rebase lands on a detached HEAD, and the
+    # branch's own commit falls out of its history without an error.
+    if rebase_in_progress(repo):
+        raise GitError(
+            f"a git rebase is stopped in {repo}; resolve it there "
+            "(`git rebase --continue` or `git rebase --abort`), then sync again"
+        )
     add_all(repo)
     if not is_dirty(repo):
         return False
@@ -565,6 +585,18 @@ def pull_rebase(
         stderr = result.stderr.lower()
         if "couldn't find remote ref" in stderr or "unknown revision" in stderr:
             return  # nothing to pull yet — this is the first push
+        if rebase_in_progress(repo):
+            # Never leave the store mid-rebase: the next commit would land on
+            # a detached HEAD. Aborting puts the branch back to its own
+            # commits, which stay safe here until the conflict is resolved.
+            _run(["rebase", "--abort"], cwd=repo, check=False)
+            raise GitError(
+                f"git pull --rebase in {repo} stopped on a conflict with the remote, "
+                "most likely because another machine changed the same memory entry. "
+                "The rebase was aborted, so this machine's commits are safe but not "
+                f"pushed. Resolve it with `git -C {repo} pull --rebase`, then sync again.\n"
+                f"{(result.stdout + result.stderr).strip()}"
+            )
         raise GitError(f"git pull --rebase failed in {repo}:\n{result.stderr.strip()}")
 
 

@@ -50,7 +50,8 @@ class PublishPolicy:
             return cls(
                 allowed=True,
                 remote_url=None,
-                reason="the store has no remote, so nothing can leave this machine",
+                reason="there is no remote yet; memory is committed here and pushed "
+                "after you add one (git remote add origin URL)",
             )
         url = gitio.get_remote_url(root)
         inherited = gitio.is_worktree(root)

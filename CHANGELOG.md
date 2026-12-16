@@ -16,6 +16,16 @@ All notable changes to this project are documented in this file.
   as `C:notes` was joined as a path on drive `C:`, outside the store, and
   `name:stream` wrote an alternate data stream. Agents write memory keys
   in free form, so Redthread now refuses `:` on all operating systems.
+- **A sync conflict no longer leaves the store in a stopped rebase.** When
+  two machines changed the same memory entry, `git pull --rebase` stopped
+  on a conflict and stayed stopped. The next write then committed on a
+  detached HEAD, and the earlier commit of this machine fell out of the
+  branch history without an error. Redthread now aborts the rebase and
+  reports the conflict, so the commits of this machine stay on its branch.
+  Redthread also refuses to commit while a rebase is stopped.
+- **The status line for a store with no remote is clear.** `init`,
+  `publish`, and `status` now say that there is no remote yet, and that
+  memory is pushed after you add one.
 
 ### Changed
 
@@ -28,6 +38,12 @@ All notable changes to this project are documented in this file.
   values, the correct sync order (commit, pull with rebase, push), and the
   roots behavior of `2026-07-28` clients. They also describe the MCP
   server as `MCPServer` (SDK 2.x), and the blob backends that exist.
+- **The version is written in one place.** `redthread.__version__` now
+  reads the version of the installed package, so only `pyproject.toml`
+  sets it. The README badge shows the version on PyPI.
+- **The docs stay on MkDocs 1.x.** MkDocs 2.0 removes the plugin system
+  that Material for MkDocs uses, so the `docs` group pins `mkdocs<2` and
+  `mkdocs-material<10`.
 
 ## [0.16] - 2026-12-16
 

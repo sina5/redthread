@@ -29,9 +29,12 @@ dev = [
     "pytest>=8.0",
     "ruff>=0.8",
 ]
+# MkDocs 2.0 removes the plugin system and rewrites theming, and Material
+# for MkDocs does not support it. The site uses the Material theme, theme
+# overrides, and pymdownx extensions, so stay on MkDocs 1.x.
 docs = [
-    "mkdocs>=1.6.1",
-    "mkdocs-material>=9.7.6",
+    "mkdocs>=1.6.1,<2",
+    "mkdocs-material>=9.7.6,<10",
 ]
 
 [tool.hatch.build.targets.wheel]
