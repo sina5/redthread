@@ -15,7 +15,7 @@
        "initialized store at redthread-store (phases: build, test, present)",
        "committed the store's scaffolding",
        "committed .redthread.yaml to the host repo (and gitignored the store directory)",
-       "publishes: yes — the store has no remote, so nothing can leave this machine"
+       "publishes: yes — there is no remote yet; memory is committed here and pushed after you add one (git remote add origin URL)"
      ] },
     { "cmd": "claude mcp add redthread -- redthread mcp-serve --store ./redthread-store",
       "out": [

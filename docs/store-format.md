@@ -128,3 +128,24 @@ created_ts: 2026-07-09T09:59:00Z
 
 The `nodes` list records each machine that worked on the run. After you
 replace a server, `redthread resume` uses this list.
+
+## Memory entry — `memory/<namespace>/<key>`
+
+A memory entry is a plain text file. The key can contain `/`, so
+the key `team/db` in the namespace `notes` is the file
+`memory/notes/team/db`. Redthread refuses keys with `..`, absolute paths,
+or backslashes.
+
+The entry can start with YAML frontmatter. `memory_list` and
+`memory_search` use it:
+
+```markdown
+---
+description: Why this project uses Postgres, not SQLite
+tags: [database]
+---
+The eval workers need more than one writer at the same time.
+```
+
+If there is no frontmatter, Redthread uses the first line with content as
+the description.

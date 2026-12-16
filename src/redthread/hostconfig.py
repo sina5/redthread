@@ -41,7 +41,7 @@ def check_binding(host_repo: Path, store_path: Path) -> dict[str, object]:
     edited? Returns a status plus both resolved paths.
 
     An MCP server registered once, globally, in a client that reuses that
-    one registration for every workspace (Cursor, Windsurf, VS Code) serves
+    one registration for every workspace (Grok Build, Windsurf, VS Code) serves
     the SAME store no matter which project the agent has open. Nothing in
     the store's own contents reveals that: the agent calls
     ``context_bootstrap``, sees a real pipeline and a populated memory

@@ -1224,7 +1224,7 @@ wheels = [
 
 [[package]]
 name = "redthread"
-version = "0.16.0"
+version = "0.16.1"
 source = { editable = "." }
 dependencies = [
     { name = "mcp" },
@@ -1263,8 +1263,8 @@ dev = [
     { name = "ruff", specifier = ">=0.8" },
 ]
 docs = [
-    { name = "mkdocs", specifier = ">=1.6.1" },
-    { name = "mkdocs-material", specifier = ">=9.7.6" },
+    { name = "mkdocs", specifier = ">=1.6.1,<2" },
+    { name = "mkdocs-material", specifier = ">=9.7.6,<10" },
 ]
 
 [[package]]

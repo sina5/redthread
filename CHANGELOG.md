@@ -2,6 +2,49 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.16.1] - 2026-12-16
+
+### Fixed
+
+- **Entry ids now always sort in creation order.** Two ULIDs made in the
+  same millisecond could sort in the wrong order, because their random
+  parts are not ordered. Entry logs are sorted by `entry_id`, so two
+  entries written quickly could show in the wrong order. The release job
+  for 0.16.0 failed on this problem, so 0.16.0 was not published. Each new
+  id from a process is now larger than the id before it.
+- **A memory key or namespace with `:` is refused.** On Windows, a key such
+  as `C:notes` was joined as a path on drive `C:`, outside the store, and
+  `name:stream` wrote an alternate data stream. Agents write memory keys
+  in free form, so Redthread now refuses `:` on all operating systems.
+- **A sync conflict no longer leaves the store in a stopped rebase.** When
+  two machines changed the same memory entry, `git pull --rebase` stopped
+  on a conflict and stayed stopped. The next write then committed on a
+  detached HEAD, and the earlier commit of this machine fell out of the
+  branch history without an error. Redthread now aborts the rebase and
+  reports the conflict, so the commits of this machine stay on its branch.
+  Redthread also refuses to commit while a rebase is stopped.
+- **The status line for a store with no remote is clear.** `init`,
+  `publish`, and `status` now say that there is no remote yet, and that
+  memory is pushed after you add one.
+
+### Changed
+
+- **The README is shorter.** It now shows the install and quick start
+  commands first, and the features after them.
+- **The docs call Cursor by its new name, Grok Build.** The configuration
+  paths (`~/.cursor/mcp.json`) and the install deeplink do not change.
+- **The docs are shorter and correct.** The quickstart CLI procedure now
+  makes the store first. The docs now give the correct `sync.status`
+  values, the correct sync order (commit, pull with rebase, push), and the
+  roots behavior of `2026-07-28` clients. They also describe the MCP
+  server as `MCPServer` (SDK 2.x), and the blob backends that exist.
+- **The version is written in one place.** `redthread.__version__` now
+  reads the version of the installed package, so only `pyproject.toml`
+  sets it. The README badge shows the version on PyPI.
+- **The docs stay on MkDocs 1.x.** MkDocs 2.0 removes the plugin system
+  that Material for MkDocs uses, so the `docs` group pins `mkdocs<2` and
+  `mkdocs-material<10`.
+
 ## [0.16] - 2026-12-16
 
 ### Changed

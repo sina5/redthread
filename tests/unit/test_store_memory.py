@@ -192,3 +192,15 @@ def test_memory_search_still_matches_metadata_only_hits(tmp_path):
     hits = store.memory_search("caching")
     assert len(hits) == 1
     assert hits[0]["match"] is None
+
+
+@pytest.mark.parametrize("key", ["C:evil", "a/C:x", "notes:stream"])
+def test_memory_key_with_a_colon_is_refused(tmp_path, key):
+    # On Windows "C:evil" joins as a drive-relative path outside the store,
+    # and "name:stream" writes an alternate data stream.
+    from redthread.store.layout import StoreLayout
+
+    with pytest.raises(ValueError):
+        StoreLayout(tmp_path).memory_file("notes", key)
+    with pytest.raises(ValueError):
+        StoreLayout(tmp_path).memory_dir("C:")
