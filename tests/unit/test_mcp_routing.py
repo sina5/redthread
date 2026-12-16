@@ -209,3 +209,25 @@ def test_probe_returns_none_when_the_client_refuses():
 def test_probe_ignores_non_file_roots():
     roots = [_FakeRoot("https://example.com/repo")]
     assert ClientRootsProbe()._to_paths(roots) == []
+
+
+class _UndeclaredRootsSession(_FakeSession):
+    """A session that can tell the client never declared roots."""
+
+    def check_client_capability(self, capability) -> bool:
+        return False
+
+    async def list_roots(self):
+        raise AssertionError("must not ask a client that declared no roots capability")
+
+
+def test_probe_skips_the_request_when_the_client_declares_no_roots(tmp_path):
+    session = _UndeclaredRootsSession([_FakeRoot(tmp_path.as_uri())])
+    assert asyncio.run(ClientRootsProbe().probe(session)) is None
+
+
+def test_probe_treats_no_back_channel_as_no_answer():
+    from mcp.shared.exceptions import NoBackChannelError
+
+    session = _FakeSession(error=NoBackChannelError("roots/list"))
+    assert asyncio.run(ClientRootsProbe().probe(session)) is None

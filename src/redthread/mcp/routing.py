@@ -17,11 +17,16 @@ registration, the right store in every repo.
 """
 
 import os
+import threading
+import warnings
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
+
+from mcp import MCPDeprecationWarning
+from mcp.types import ClientCapabilities, RootsCapability
 
 from redthread import constants, hostconfig
 from redthread.store import LocalStore, gitio
@@ -71,6 +76,11 @@ class StoreRouter:
     The workspace of the first explicitly addressed call sticks, so tools
     that take no workspace argument keep resolving to the same store for
     the rest of the session.
+
+    Thread-safe: the MCP SDK runs synchronous tool handlers on worker
+    threads, so two calls can resolve at the same time. One lock guards the
+    router's own state, and :meth:`write_lock` hands out one lock per store
+    so writes to the same git working tree never overlap.
     """
 
     def __init__(
@@ -88,6 +98,8 @@ class StoreRouter:
         self._environ = environ if environ is not None else dict(os.environ)
         self._bound_workspace: Path | None = None
         self._open_stores: dict[Path, LocalStore] = {}
+        self._state_lock = threading.RLock()
+        self._write_locks: dict[Path, threading.RLock] = {}
 
     @property
     def discovering(self) -> bool:
@@ -104,18 +116,19 @@ class StoreRouter:
         serve is the point, since the alternative is writing this project's
         memory into whichever store the server happened to start with.
         """
-        hint = self._workspace_hint(workspace)
-        if self._fixed_store is not None:
-            root, store_path = hint, self._fixed_store.resolve()
-        else:
-            located = self._locator.locate(hint)
-            config = hostconfig.read_host_config(located) if located else None
-            if located is None or config is None:
-                raise StoreError(self._no_marker_message(hint))
-            root, store_path = located, (located / config.store.path).resolve()
-        if bind:
-            self._bound_workspace = root
-        return root, store_path
+        with self._state_lock:
+            hint = self._workspace_hint(workspace)
+            if self._fixed_store is not None:
+                root, store_path = hint, self._fixed_store.resolve()
+            else:
+                located = self._locator.locate(hint)
+                config = hostconfig.read_host_config(located) if located else None
+                if located is None or config is None:
+                    raise StoreError(self._no_marker_message(hint))
+                root, store_path = located, (located / config.store.path).resolve()
+            if bind:
+                self._bound_workspace = root
+            return root, store_path
 
     def resolve(self, workspace: str | Path | None = None, *, bind: bool = False) -> ResolvedStore:
         """Open the store for ``workspace`` (or the current best guess)."""
@@ -132,7 +145,8 @@ class StoreRouter:
         the store path, which may still not exist — that is the genuinely
         new project that `store_init` goes on to create."""
         root, store_path = self.locate(workspace)
-        self._attach_if_needed(root, store_path)
+        with self._state_lock:
+            self._attach_if_needed(root, store_path)
         return root, store_path
 
     def plan_new_store(self, workspace: str | Path | None = None) -> tuple[Path, Path] | None:
@@ -150,7 +164,8 @@ class StoreRouter:
         """
         if self._fixed_store is not None:
             return None
-        hint = self._workspace_hint(workspace)
+        with self._state_lock:
+            hint = self._workspace_hint(workspace)
         if self._locator.locate(hint) is not None:
             return None
         root = gitio.toplevel(hint) if hint.is_dir() else None
@@ -169,7 +184,22 @@ class StoreRouter:
 
     def forget(self, store_path: Path) -> None:
         """Drop a cached store, so the next call re-reads its manifest."""
-        self._open_stores.pop(Path(store_path).resolve(), None)
+        with self._state_lock:
+            self._open_stores.pop(Path(store_path).resolve(), None)
+
+    def write_lock(self, store_path: Path) -> threading.RLock:
+        """The lock that serializes writes to one store.
+
+        Two handlers that commit to the same git working tree at once can
+        race on its index, so every mutating tool holds this lock. Reads do
+        not need it.
+        """
+        key = Path(store_path).resolve()
+        with self._state_lock:
+            lock = self._write_locks.get(key)
+            if lock is None:
+                lock = self._write_locks[key] = threading.RLock()
+            return lock
 
     # ---- internals -------------------------------------------------------
 
@@ -188,13 +218,14 @@ class StoreRouter:
 
     def _open(self, workspace: Path, store_path: Path) -> LocalStore:
         store_path = Path(store_path).resolve()
-        cached = self._open_stores.get(store_path)
-        if cached is not None:
-            return cached
-        self._attach_if_needed(workspace, store_path)
-        store = LocalStore(store_path)
-        self._open_stores[store_path] = store
-        return store
+        with self._state_lock:
+            cached = self._open_stores.get(store_path)
+            if cached is not None:
+                return cached
+            self._attach_if_needed(workspace, store_path)
+            store = LocalStore(store_path)
+            self._open_stores[store_path] = store
+            return store
 
     def _attach_if_needed(self, workspace: Path, store_path: Path) -> None:
         # A marker but no store yet means another machine already set this
@@ -228,6 +259,13 @@ class ClientRootsProbe:
     this?", so it is tried before falling back to environment or cwd
     guesses. Clients that don't implement it simply error the request, which
     is not a failure worth surfacing — it just means the next fallback wins.
+
+    Spec revision 2026-07-28 deprecates roots (SEP-2577) and has no
+    server-initiated requests, so on such a connection the request raises
+    ``NoBackChannelError``. That is the same "no answer" case. The SDK's
+    ``Resolve(ListRoots)`` dependency is deliberately not used: it fails the
+    whole tool call when the client lacks the roots capability, where this
+    probe falls back quietly.
     """
 
     def __init__(self, locator: WorkspaceLocator | None = None) -> None:
@@ -236,11 +274,27 @@ class ClientRootsProbe:
     async def probe(self, session: object) -> Path | None:
         """The best workspace the client's roots offer, or None."""
         try:
-            result = await session.list_roots()  # type: ignore[attr-defined]
+            if not self._client_declares_roots(session):
+                return None
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", MCPDeprecationWarning)
+                result = await session.list_roots()  # type: ignore[attr-defined]
             roots = list(result.roots)
         except Exception:  # noqa: BLE001 - any client that won't answer is a no-op here
             return None
         return self.choose(self._to_paths(roots))
+
+    @staticmethod
+    def _client_declares_roots(session: object) -> bool:
+        """False only when the session can say the client lacks roots.
+
+        A session object without the check (a test double, an older SDK)
+        gets the benefit of the doubt; the request itself then decides.
+        """
+        check = getattr(session, "check_client_capability", None)
+        if check is None:
+            return True
+        return bool(check(ClientCapabilities(roots=RootsCapability())))
 
     def choose(self, candidates: list[Path]) -> Path | None:
         """Prefer a root that actually declares a store; else the first one."""
