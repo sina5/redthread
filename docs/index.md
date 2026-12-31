@@ -59,10 +59,13 @@ curated handoff.
 <span class="rt-term-out">attached redthread-store (worktree mode)</span>
 <span class="rt-term-prompt">$</span> <span class="rt-term-cmd">redthread memory list</span>
 <span class="rt-term-out">  notes/db-choice	Why we picked Postgres</span>
-<span class="rt-term-out">  sessions/2026-09-22_add-eval-worker	Added the eval worker;## Install
+<span class="rt-term-out">  sessions/2026-09-22_add-eval-worker	Added the eval worker; 412 tests green</span></pre>
+</div>
+
+## Install
 
 ```bash
-pip install redthread          # or: uv tool install redthread
+uv tool install redthread    # or: pip install redthread
 ```
 
 ## Quick start
