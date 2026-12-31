@@ -8,7 +8,7 @@ description: Install Redthread, connect it to Claude Code or a different MCP cli
 ## 1. Install
 
 ```bash
-pip install redthread          # or: uv tool install redthread
+uv tool install redthread    # or: pip install redthread
 ```
 
 If you register the server with `uvx` (step 2), you can skip this step.

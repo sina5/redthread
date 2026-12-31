@@ -18,7 +18,7 @@ agent. Each machine that clones the store shows the same memory.
 ## Install
 
 ```bash
-pip install redthread          # or: uv tool install redthread
+uv tool install redthread    # or: pip install redthread
 ```
 
 ## Quick start
